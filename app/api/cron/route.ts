@@ -2,8 +2,8 @@ import { handle, json } from "@/lib/server/http";
 import { getStore } from "@/lib/server/store";
 
 /**
- * Daily Vercel Cron: removes rooms idle for 3+ days. The query itself also
- * keeps a free Supabase project from being paused for inactivity.
+ * Daily Vercel Cron: removes rooms idle for 3+ days, then makes a small real
+ * write so a free Supabase project isn't paused for inactivity.
  */
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
@@ -11,7 +11,9 @@ export async function GET(req: Request) {
     return json({ error: "unauthorized" }, 401);
   }
   return handle(async () => {
-    const removed = await getStore().deleteRoomsOlderThan(new Date(Date.now() - 3 * 24 * 60 * 60 * 1000));
+    const store = getStore();
+    const removed = await store.deleteRoomsOlderThan(new Date(Date.now() - 3 * 24 * 60 * 60 * 1000));
+    await store.heartbeat();
     return { ok: true, removed };
   });
 }

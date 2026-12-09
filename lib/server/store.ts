@@ -22,7 +22,12 @@ export interface Store {
   listSecrets<T>(code: string, kind: string): Promise<{ playerId: string; data: T }[]>;
   deleteSecrets(code: string, kinds: string[]): Promise<void>;
   deleteRoomsOlderThan(date: Date): Promise<number>;
+  /** A real write, so a free Supabase project counts as active even when nobody plays. */
+  heartbeat(): Promise<void>;
 }
+
+// "~" is outside the room-code alphabet, so this can never clash with a real room.
+const HEARTBEAT_CODE = "~heartbeat";
 
 class SupabaseStore implements Store {
   readonly kind = "supabase" as const;
@@ -86,6 +91,19 @@ class SupabaseStore implements Store {
     const { data, error } = await this.db.from("rooms").delete().lt("updated_at", date.toISOString()).select("code");
     if (error) throw error;
     return data?.length ?? 0;
+  }
+
+  /**
+   * Supabase pauses free projects after a week without "real" database
+   * activity, and a cleanup that deletes nothing doesn't seem to count. So
+   * write a throwaway row and remove it right away. Clients only listen for
+   * UPDATEs on their own room code, so nobody receives it.
+   */
+  async heartbeat() {
+    const { error: writeError } = await this.db.from("rooms").upsert({ code: HEARTBEAT_CODE, state: {}, updated_at: new Date().toISOString() });
+    if (writeError) throw writeError;
+    const { error } = await this.db.from("rooms").delete().eq("code", HEARTBEAT_CODE);
+    if (error) throw error;
   }
 }
 
@@ -152,6 +170,8 @@ class MemoryStore implements Store {
     }
     return n;
   }
+
+  async heartbeat() {}
 }
 
 const globalForStore = globalThis as unknown as { __kinournaStore?: Store };
